@@ -1,0 +1,10 @@
+[package]
+name = "b38_oracle"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Independent BigUint reference oracle for the wide-lane tests. Test-only; never a dependency of wide_b38."
+
+[dependencies]
+num-bigint = "0.4.8"
+num-traits = "0.2.19"

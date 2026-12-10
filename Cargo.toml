@@ -1,0 +1,25 @@
+[package]
+name = "wide_b38"
+version = "0.1.0"
+edition = "2021"
+publish = true
+license = "MIT"
+repository = "https://github.com/dsr2812/balanced38-wide"
+description = "Native arbitrary-width balanced base-38 integers (BALANCED38 number-system family)."
+readme = "README.md"
+keywords = ["balanced", "base38", "arbitrary-precision", "number-theory"]
+categories = ["mathematics", "algorithms"]
+# Repo furniture; not part of the crate package.
+exclude = [".github/**", "oracle/**"]
+
+# Intentional: no normal dependencies. The native lane must never link an
+# external arithmetic engine. Do not add dependencies here.
+[dependencies]
+
+[dev-dependencies]
+b38_oracle = { path = "oracle" }
+# Fixed-width comparator only. Never used by the native arithmetic path.
+balanced38 = "1.2.1"
+
+[workspace]
+members = ["oracle"]
