@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 — 10 December 2026
+
+- Metadata patch: README badges (CI, crates.io, docs.rs, MIT) and the
+  `documentation` link to docs.rs. No code changes.
+
 ## 0.1.0 — 10 December 2026
 
 - Native arbitrary-width balanced base-38 integers, digits `[-18, +19]`,

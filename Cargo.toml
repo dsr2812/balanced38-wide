@@ -1,10 +1,11 @@
 [package]
 name = "wide_b38"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 publish = true
 license = "MIT"
 repository = "https://github.com/dsr2812/balanced38-wide"
+documentation = "https://docs.rs/wide_b38"
 description = "Native arbitrary-width balanced base-38 integers (BALANCED38 number-system family)."
 readme = "README.md"
 keywords = ["balanced", "base38", "arbitrary-precision", "number-theory"]

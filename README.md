@@ -1,5 +1,10 @@
 # `wide_b38`
 
+[![CI](https://github.com/dsr2812/balanced38-wide/actions/workflows/ci.yml/badge.svg)](https://github.com/dsr2812/balanced38-wide/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/wide_b38.svg)](https://crates.io/crates/wide_b38)
+[![docs.rs](https://docs.rs/wide_b38/badge.svg)](https://docs.rs/wide_b38)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
 Native arbitrary-width **balanced base-38** integers.
 
 Radix 38, digits `[-18, +19]`, little-endian. Zero is the empty digit vector;
