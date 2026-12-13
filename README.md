@@ -18,9 +18,11 @@ is released as a 0.x research preview; its API may change.
 
 ## Release status
 
-**Released 0.1.0** (10 December 2026), MIT, as a research preview. The
+**Released 0.2.0** (13 December 2026), MIT, as a research preview. The
 published pair stays `balanced38` 1.2.2 / `libb38` 0.3.3; this crate is the
-native arbitrary-width lane.
+native arbitrary-width lane. 0.2.0 adds the twelve-witness `ProvenPrime` bound
+and is a **breaking API release**: `PrimeEvidence` gains
+`TwelveWitnessBound`, so exhaustive matches must add the arm.
 
 ## Properties
 
@@ -89,7 +91,7 @@ lane is documented in the project's internal decision log.
 cargo test --locked --offline -p wide_b38
 ```
 
-The crate has 125 integration tests, 25 unit tests and 3 doc tests (153 in
+The crate has 127 integration tests, 25 unit tests and 3 doc tests (155 in
 the debug suite), including oracle-backed random/adversarial suites, negative
 controls, and the text-form tests. The maintainers also run the full workspace
 gate before a release.
@@ -117,6 +119,8 @@ issue. Governance is in `GOVERNANCE.md`.
 - Not the published `balanced38` / `libb38` crates.
 - No Aeneas/Charon refinement of this crate; the code-refinement lane is
   separate.
-- The primality result is `ProbablePrime` for large inputs, not a proof;
-  `ProvenPrime` is exact case `n = 2` or complete trial division up to
-  `37² = 1369`.
+- The primality result is `ProbablePrime` at/above ψ₁₂, not a proof.
+  `ProvenPrime` is the exact case `n = 2`, complete trial division up to
+  `37² = 1369`, or the published twelve-witness bound below
+  ψ₁₂ = 318,665,857,834,031,151,167,461 (Sorenson & Webster 2017; not Lean, not
+  ESTABLISHED).

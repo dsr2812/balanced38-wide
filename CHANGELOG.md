@@ -1,3 +1,13 @@
+## 0.2.0 — 13 December 2026
+
+- **Breaking:** `PrimeEvidence` gains `TwelveWitnessBound { witness_set,
+  witnesses, decomposition_s }`; exhaustive matches must add the arm.
+- `ProvenPrime` for odd `1369 <= n < ψ₁₂` when all twelve fixed strong
+  witnesses pass (Sorenson & Webster, *Math. Comp.* 86 (2017), Theorem 1.1;
+  OEIS A014233). **PROVED (paper + code)**, not Lean, not ESTABLISHED.
+- `ψ₁₂` itself and everything above stays `ProbablePrime` / `Inconclusive`.
+- The bound path reports the work meter (`Some(meter.spent())`).
+
 # Changelog
 
 ## 0.1.1 — 10 December 2026

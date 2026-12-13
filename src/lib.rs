@@ -317,8 +317,9 @@ impl WideBalanced38 {
     ///
     /// Builds canonical balanced digits with a fallible reservation. The
     /// primality lane uses it for its short constant operands (witnesses,
-    /// small primes, the bound 1369) so no production path takes the
-    /// infallible `from_i128` door. `38^7 > u32::MAX`, so seven digits suffice.
+    /// small primes, the bound 1369). The one fixed ψ₁₂ i128 constant is
+    /// constructed once with the infallible `from_i128`; it is a compile-time
+    /// literal, not caller data. `38^7 > u32::MAX`, so seven digits suffice.
     pub(crate) fn try_small(value: u32) -> Result<Self, ArithmeticError> {
         let mut digits: Vec<i8> = Vec::new();
         digits

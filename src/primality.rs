@@ -13,8 +13,9 @@
 //! * [`Classification::ProbablePrime`] — all twelve fixed witnesses passed.
 //!   This is **not** a proof of primality at arbitrary width.
 //! * [`Classification::ProvenPrime`] — primality established by exhaustive
-//!   trial division, or by the exact case `n = 2`. This is a computational
-//!   proof, not a Lean theorem and not a proof-carrying certificate.
+//!   trial division, by the exact case `n = 2`, or by the published
+//!   twelve-witness bound below ψ₁₂ (Sorenson & Webster 2017). The bound is a
+//!   published computation, not a Lean theorem and not ESTABLISHED.
 //! * [`Classification::Ineligible`] — the value is not a primality candidate.
 //! * [`Classification::Inconclusive`] — the deterministic work budget was
 //!   exhausted before all twelve witnesses could run.
@@ -79,6 +80,20 @@ const SMALL_PRIMES: [u32; 11] = [3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
 /// the small-prime filter handles instead.
 const COMPLETE_TRIAL_DIVISION_BOUND: u32 = 1369;
 
+/// The smallest strong pseudoprime to the first twelve prime bases:
+/// `318,665,857,834,031,151,167,461 = 399,165,290,221 × 798,330,580,441`.
+///
+/// For an odd `n > 2` with `1369 <= n <` this bound, passing all twelve
+/// fixed strong witnesses proves primality: there is no composite below the
+/// bound that passes the first twelve prime bases. The warrant is Sorenson &
+/// Webster, *Mathematics of Computation* 86 (2017) 985–1003, Theorem 1.1;
+/// arXiv 2015; OEIS A014233. It is a **published computation**, not a Lean
+/// theorem and not ESTABLISHED.
+///
+/// At `n =` this bound the strict `<` matters: the bound itself is composite
+/// and passes all twelve witnesses, so it must stay `ProbablePrime`.
+const DETERMINISTIC_TWELVE_BASE_BOUND: i128 = 318_665_857_834_031_151_167_461;
+
 /// The coarse outcome of a [`Primality`] value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -88,8 +103,12 @@ pub enum Classification {
     /// Compositeness was demonstrated.
     Composite,
     /// Every fixed witness passed; primality is not established.
+    ///
+    /// At `n >= ψ₁₂` this is the honest label even when all twelve pass.
     ProbablePrime,
-    /// Primality was proved by a complete computation.
+    /// Primality was proved by a complete computation: `n = 2`, complete
+    /// trial division below 1369, or the published twelve-witness bound
+    /// below ψ₁₂ (Sorenson & Webster 2017; not Lean, not ESTABLISHED).
     ProvenPrime,
     /// The work budget was exhausted before the test completed.
     Inconclusive,
@@ -154,6 +173,22 @@ pub enum PrimeEvidence {
         /// The largest prime `p` with `p² <= n`, or `None` when no prime was
         /// small enough (`n` in `{3, 5, 7}`).
         largest_tested: Option<u8>,
+    },
+    /// `1369 <= n < ψ₁₂`, all twelve fixed strong witnesses passed.
+    ///
+    /// ψ₁₂ = `318,665,857,834,031,151,167,461` is the smallest strong
+    /// pseudoprime to the first twelve prime bases (Sorenson & Webster,
+    /// *Mathematics of Computation* 86 (2017) 985–1003, Theorem 1.1;
+    /// arXiv 2015; OEIS A014233). This is a **published computation**, not a
+    /// Lean theorem and not ESTABLISHED. The record carries the witness set,
+    /// the witness list and the decomposition `s`.
+    TwelveWitnessBound {
+        /// The fixed witness set that was used.
+        witness_set: WitnessSetId,
+        /// The twelve witnesses, in order.
+        witnesses: [u8; 12],
+        /// The `s` of `n - 1 = d · 2^s`.
+        decomposition_s: u32,
     },
 }
 
@@ -247,12 +282,19 @@ impl Primality {
         Self { verdict, work }
     }
 
-    /// Private: the only constructor of [`Verdict::ProvenPrime`].
+    /// Private: the constructor of [`Verdict::ProvenPrime`] for the work-free
+    /// paths.
     ///
-    /// Both proof paths — the exact case `n = 2` and complete trial division —
-    /// pass through here. Miller–Rabin has no route to this function.
+    /// The exact case `n = 2` and complete trial division pass through here.
+    /// The twelve-witness bound path runs twelve witnesses and uses
+    /// [`Self::from_proof_metered`] instead, so its work is not hidden.
     fn from_proof(evidence: PrimeEvidence) -> Self {
         Self::from_verdict(Verdict::ProvenPrime(evidence), None)
+    }
+
+    /// Private: the metered proof constructor for the twelve-witness bound.
+    fn from_proof_metered(evidence: PrimeEvidence, work: u64) -> Self {
+        Self::from_verdict(Verdict::ProvenPrime(evidence), Some(work))
     }
 
     fn from_ineligible(reason: IneligibleReason) -> Self {
@@ -386,12 +428,12 @@ impl Primality {
     /// estimated execution cost.
     ///
     /// `None` means the result was decided before any budgeted work began:
-    /// ineligible input, a `ProvenPrime` outcome, or an even candidate
-    /// rejected by the parity check. A composite found by the small-prime
-    /// filter reports the atomic filter charge `77 × width`; a witness-based
-    /// composite and a probable prime report the full charge; an
-    /// `Inconclusive` result reports exactly its
-    /// [`InconclusiveReport::work_spent`].
+    /// ineligible input, the exact `n = 2` case, complete trial division, or
+    /// an even candidate rejected by the parity check. A composite found by
+    /// the small-prime filter reports the atomic filter charge `77 × width`;
+    /// a witness-based composite, a probable prime and the twelve-witness
+    /// bound proof report the meter's charge; an `Inconclusive` result reports
+    /// exactly its [`InconclusiveReport::work_spent`].
     #[must_use]
     pub fn work_spent(&self) -> Option<u64> {
         self.work
@@ -447,6 +489,17 @@ impl fmt::Display for Primality {
             Verdict::ProvenPrime(PrimeEvidence::CompleteTrialDivision {
                 largest_tested: None,
             }) => f.write_str("prime by complete trial division (no prime below the root)"),
+            Verdict::ProvenPrime(PrimeEvidence::TwelveWitnessBound {
+                witness_set,
+                witnesses,
+                decomposition_s,
+            }) => write!(
+                f,
+                "prime by the deterministic twelve-witness bound psi12 \
+                 (Sorenson-Webster 2017, Theorem 1.1; {witness_set:?}; \
+                 s={decomposition_s}; {} witnesses)",
+                witnesses.len()
+            ),
             Verdict::Inconclusive(report) => write!(
                 f,
                 "inconclusive: work budget exhausted after {} of {} rounds",
@@ -706,7 +759,8 @@ impl WideBalanced38 {
     /// 6. odd and below 1369 → complete trial division;
     /// 7. surviving 1369 → small-prime filter over `3..=37`;
     /// 8. survivors → native decomposition and the budgeted twelve-witness
-    ///    Miller–Rabin test.
+    ///    Miller–Rabin test; below ψ₁₂ a full pass is a published-bound
+    ///    proof, at or above it the result stays probable.
     ///
     /// # Algorithm
     ///
@@ -720,9 +774,10 @@ impl WideBalanced38 {
     /// # What a pass means
     ///
     /// The witness set is fixed and public, so the usual random-witness error
-    /// bound does **not** apply. Passing all twelve means only that no
-    /// compositeness was demonstrated. It is not a proof of primality, and
-    /// known composites pass the first twelve prime bases.
+    /// bound does **not** apply. Passing all twelve below ψ₁₂ is a proof via
+    /// the published Sorenson–Webster bound; at or above ψ₁₂ it means only
+    /// that no compositeness was demonstrated. A pass there is not a proof of
+    /// primality, and known composites pass the first twelve prime bases.
     ///
     /// # Resource policy
     ///
@@ -900,6 +955,20 @@ fn run_witnesses(
                 )));
             }
         }
+    }
+    // Sorenson–Webster 2017, Theorem 1.1: below psi12, a composite cannot
+    // pass all twelve fixed strong witnesses. The strict `<` is essential;
+    // psi12 itself passes all twelve and must stay probable.
+    let bound = WideBalanced38::from_i128(DETERMINISTIC_TWELVE_BASE_BOUND);
+    if n.cmp_signed(&bound) == Ordering::Less {
+        return Ok(Primality::from_proof_metered(
+            PrimeEvidence::TwelveWitnessBound {
+                witness_set: WitnessSetId::FixedFirstTwelvePrimes,
+                witnesses: WITNESSES,
+                decomposition_s: s,
+            },
+            meter.spent(),
+        ));
     }
     Ok(Primality::from_probable(
         ProbableEvidence {

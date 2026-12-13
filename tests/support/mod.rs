@@ -393,6 +393,11 @@ pub fn check_pow_mod(
 /// The fixed witness set used by the A9.1 classifier.
 pub const FIXED_WITNESSES: [u8; 12] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
 
+/// Sorenson–Webster 2017, Theorem 1.1: the smallest strong pseudoprime to
+/// the first twelve prime bases. Defined locally (not imported from the
+/// crate) so the validator cannot validate the crate against itself.
+pub const PSI12_TWELVE: u128 = 318_665_857_834_031_151_167_461;
+
 /// The small odd primes used by the prefilter.
 pub const SMALL_FILTER: [u8; 11] = [3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
 
@@ -443,6 +448,43 @@ pub fn validate_prime_evidence(
                 return Err(format!(
                     "largest_tested {largest_tested:?} != expected {expected:?} for {}",
                     brief(&value.to_string())
+                ));
+            }
+        }
+        PrimeEvidence::TwelveWitnessBound {
+            witness_set,
+            witnesses,
+            decomposition_s,
+        } => {
+            if !matches!(witness_set, WitnessSetId::FixedFirstTwelvePrimes) {
+                return Err(format!("unexpected witness set {witness_set:?}"));
+            }
+            if *witnesses != FIXED_WITNESSES {
+                return Err("TwelveWitnessBound witness list does not match".to_string());
+            }
+            if value < BigInt::from(1369) || value >= BigInt::from(PSI12_TWELVE) {
+                return Err(format!(
+                    "TwelveWitnessBound claimed outside [1369, psi12): {}",
+                    brief(&value.to_string())
+                ));
+            }
+            if &value % BigInt::from(2u32) == BigInt::from(0u32) {
+                return Err("TwelveWitnessBound claimed for an even candidate".to_string());
+            }
+            let witnesses_u32: [u32; 12] =
+                std::array::from_fn(|i| u32::from(witnesses[i]));
+            let report = Oracle::miller_rabin(&oracle_n, &witnesses_u32)
+                .ok_or_else(|| "TwelveWitnessBound: no Miller-Rabin report".to_string())?;
+            if !report.all_pass() {
+                return Err(format!(
+                    "TwelveWitnessBound: a witness failed for {}",
+                    brief(&value.to_string())
+                ));
+            }
+            if report.s != *decomposition_s {
+                return Err(format!(
+                    "TwelveWitnessBound: decomposition_s {decomposition_s} != {}",
+                    report.s
                 ));
             }
         }

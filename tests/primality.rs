@@ -157,11 +157,14 @@ fn trial_division_boundary() {
     assert_eq!(result.classification(), Classification::Composite);
     assert_eq!(result.factor(), Some(2));
 
-    // 1373 is prime and above the threshold: it must go through the filter
-    // and the witness set, so the outcome is probable, never proven.
+    // 1373 is prime, above the trial-division threshold and below psi12:
+    // the twelve-witness published bound proves it.
     let result = w(1373).try_primality().unwrap();
-    assert_eq!(result.classification(), Classification::ProbablePrime);
-    assert!(result.proven().is_none());
+    assert_eq!(result.classification(), Classification::ProvenPrime);
+    assert!(matches!(
+        result.proven(),
+        Some(PrimeEvidence::TwelveWitnessBound { .. })
+    ));
 
     for n in [1367i128, 1368, 1369, 1370, 1371, 1373, 1399] {
         check_primality(&w(n)).unwrap();
@@ -485,7 +488,7 @@ fn public_accessors_are_usable_from_an_external_crate() {
         })
     ));
 
-    let probable = w(1373).try_primality().unwrap();
+    let probable = w(318_665_857_834_031_151_167_461).try_primality().unwrap();
     assert!(probable.is_probable_prime());
     assert_eq!(probable.probable().unwrap().rounds, 12);
     assert_eq!(probable.witness(), None);
@@ -513,6 +516,18 @@ fn evidence_is_inert() {
     assert!(support::validate_prime_evidence(&w(2), &PrimeEvidence::ExactSmallPrime).is_ok());
     assert!(support::validate_prime_evidence(&w(3), &PrimeEvidence::ExactSmallPrime).is_err());
 
+    // The bound evidence validates only in its range; a genuine 1373 record
+    // is accepted, but the same record is rejected at psi12 and below 1369.
+    let bound = w(1373).try_primality().unwrap();
+    let bound_evidence = bound.proven().unwrap();
+    assert!(support::validate_prime_evidence(&w(1373), bound_evidence).is_ok());
+    assert!(support::validate_prime_evidence(
+        &w(318_665_857_834_031_151_167_461),
+        bound_evidence
+    )
+    .is_err());
+    assert!(support::validate_prime_evidence(&w(9), bound_evidence).is_err());
+
     let fabricated = CompositeEvidence::SmallFactor { factor: 5 };
     assert!(support::validate_composite_evidence(&w(7), &fabricated).is_err());
     assert!(support::validate_composite_evidence(&w(25), &fabricated).is_ok());
@@ -528,11 +543,17 @@ fn evidence_is_inert() {
 
 #[test]
 fn display_never_mislabels_a_probable_prime() {
-    let probable = w(1373).try_primality().unwrap();
+    // psi12 itself is composite and passes all twelve, so it must stay probable.
+    let probable = w(318_665_857_834_031_151_167_461).try_primality().unwrap();
     let text = format!("{probable}");
     assert!(text.contains("probable prime"), "got {text}");
     assert!(text.contains("not proven"), "got {text}");
     assert!(!text.starts_with("prime"), "got {text}");
+
+    let bound = w(1373).try_primality().unwrap();
+    let bound_text = format!("{bound}");
+    assert!(bound_text.contains("twelve-witness bound"), "got {bound_text}");
+    assert!(bound_text.contains("Sorenson-Webster 2017"), "got {bound_text}");
 
     let composite = w(9).try_primality().unwrap();
     assert_eq!(format!("{composite}"), "composite (small factor 3)");
@@ -719,18 +740,19 @@ fn work_spent_reports_filter_and_witness_charges() {
 }
 
 #[test]
-fn work_spent_reports_probable_primes_and_inconclusive() {
-    // 1373: w = 3, s = 2, D = 2.
+fn work_spent_reports_witness_outcomes_and_inconclusive() {
+    // 1373: w = 3, s = 2, D = 2. The bound path keeps the meter.
     // prologue 77*3 + 7*3*2 = 273; twelve charges of (36 + 8*1)*15*9 = 5,940;
     // five squarings of 135.
     let result = w(1_373).try_primality().unwrap();
-    assert_eq!(result.classification(), Classification::ProbablePrime);
+    assert_eq!(result.classification(), Classification::ProvenPrime);
     assert_eq!(result.work_spent(), Some(72_228));
 
     // 65,537 = 2^16 + 1: w = 4, s = 16, D = 1.
     // prologue 77*4 + 7*4*16 = 756; twelve charges of 36*15*16 = 8,640;
     // 162 squarings of 240.
     let result = w(65_537).try_primality().unwrap();
+    assert_eq!(result.classification(), Classification::ProvenPrime);
     assert_eq!(result.work_spent(), Some(143_316));
 
     // The budget fixture reports exactly its prologue, and the accessor must
@@ -759,4 +781,80 @@ fn work_spent_is_deterministic_and_clone_safe() {
     assert_eq!(cloned, first);
 
     println!("CASES primality.work_deterministic = 1");
+}
+
+#[test]
+fn deterministic_twelve_witness_bound() {
+    use Classification::{Composite, ProbablePrime, ProvenPrime};
+    let psi12: i128 = 318_665_857_834_031_151_167_461;
+    let cases: [(i128, Classification); 20] = [
+        (psi12, ProbablePrime),
+        (psi12 - 1, Composite),
+        (psi12 - 2, Composite),
+        (psi12 - 20, ProvenPrime),
+        (psi12 + 2, Composite),
+        (psi12 + 22, ProbablePrime),
+        (3_825_123_056_546_413_051, Composite),
+        (3_317_044_064_679_887_385_961_981, ProbablePrime),
+        (667_636_712_015_520_329_618_581, ProbablePrime),
+        (552_727_880_697_763_694_556_181, ProbablePrime),
+        (399_165_290_221, ProvenPrime),
+        (798_330_580_441, ProvenPrime),
+        (1367, ProvenPrime),
+        (1369, Composite),
+        (1373, ProvenPrime),
+        (65_537, ProvenPrime),
+        (2_305_843_009_213_693_951, ProvenPrime),
+        (9_223_372_036_854_775_783, ProvenPrime),
+        (18_446_744_073_709_551_557, ProvenPrime),
+        (18_446_744_073_709_551_615, Composite),
+    ];
+    for (n, expected) in cases {
+        let result = w(n).try_primality().unwrap();
+        assert_eq!(result.classification(), expected, "n = {n}");
+        check_primality(&w(n)).unwrap();
+    }
+    println!("CASES primality.twelve_witness_bound = {}", cases.len());
+}
+
+#[test]
+fn twelve_witness_evidence_is_validated() {
+    let genuine = w(1373).try_primality().unwrap();
+    let evidence = genuine.proven().unwrap();
+    assert!(support::validate_prime_evidence(&w(1373), evidence).is_ok());
+
+    // Wrong witness list.
+    let mut wrong = FIXED_WITNESSES;
+    wrong[11] = 41;
+    let forged = PrimeEvidence::TwelveWitnessBound {
+        witness_set: wide_b38::WitnessSetId::FixedFirstTwelvePrimes,
+        witnesses: wrong,
+        decomposition_s: 2,
+    };
+    assert!(support::validate_prime_evidence(&w(1373), &forged).is_err());
+
+    // Wrong decomposition exponent.
+    let forged = PrimeEvidence::TwelveWitnessBound {
+        witness_set: wide_b38::WitnessSetId::FixedFirstTwelvePrimes,
+        witnesses: FIXED_WITNESSES,
+        decomposition_s: 3,
+    };
+    assert!(support::validate_prime_evidence(&w(1373), &forged).is_err());
+
+    // Even candidate in range.
+    assert!(support::validate_prime_evidence(&w(1370), evidence).is_err());
+
+    // Composite below psi12: the witnesses cannot all pass.
+    let forged = PrimeEvidence::TwelveWitnessBound {
+        witness_set: wide_b38::WitnessSetId::FixedFirstTwelvePrimes,
+        witnesses: FIXED_WITNESSES,
+        decomposition_s: 1,
+    };
+    assert!(support::validate_prime_evidence(
+        &w(318_665_857_834_031_151_167_459),
+        &forged
+    )
+    .is_err());
+
+    println!("CASES primality.twelve_witness_evidence = 5");
 }
