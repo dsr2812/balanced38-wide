@@ -1,6 +1,6 @@
 [package]
 name = "wide_b38"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 publish = true
 license = "MIT"
@@ -20,7 +20,7 @@ exclude = [".github/**", "oracle/**"]
 [dev-dependencies]
 b38_oracle = { path = "oracle" }
 # Fixed-width comparator only. Never used by the native arithmetic path.
-balanced38 = "1.2.1"
+balanced38 = "1.2.2"
 
 [workspace]
 members = ["oracle"]

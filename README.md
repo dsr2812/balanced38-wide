@@ -18,11 +18,14 @@ is released as a 0.x research preview; its API may change.
 
 ## Release status
 
-**Released 0.2.0** (13 December 2026), MIT, as a research preview. The
+**Released 0.3.0** (15 December 2026), MIT, as a research preview. The
 published pair stays `balanced38` 1.2.2 / `libb38` 0.3.3; this crate is the
-native arbitrary-width lane. 0.2.0 adds the twelve-witness `ProvenPrime` bound
-and is a **breaking API release**: `PrimeEvidence` gains
-`TwelveWitnessBound`, so exhaustive matches must add the arm.
+native arbitrary-width lane. 0.3.0 adds `WideBalanced38::try_gcd` and
+exactness-preserving fast paths for multiplication and division; results and
+primality labels are unchanged from 0.2.0. 0.2.0 (13 December 2026) added the
+twelve-witness `ProvenPrime` bound and was a **breaking API release**:
+`PrimeEvidence` gained `TwelveWitnessBound`, so exhaustive matches must add
+the arm.
 
 ## Properties
 
@@ -43,6 +46,7 @@ and is a **breaking API release**: `PrimeEvidence` gains
 | Representation | `zero`, `try_from_digits`, `as_digits`, `len`, `is_zero`, `signum`, `from_i128`, `checked_to_i128`, `try_abs`, `Ord` |
 | Add/subtract | `try_neg`, `try_add`, `try_sub` |
 | Compare | `cmp_signed`, `try_cmp_abs` |
+| GCD | `try_gcd` |
 | Multiply | `try_mul` |
 | Divide | `try_div_rem_euclidean` |
 | Modular | `try_rem_euclidean`, `try_add_mod`, `try_sub_mod`, `try_mul_mod`, `try_pow_mod` |
@@ -91,7 +95,7 @@ lane is documented in the project's internal decision log.
 cargo test --locked --offline -p wide_b38
 ```
 
-The crate has 127 integration tests, 25 unit tests and 3 doc tests (155 in
+The crate has 127 integration tests, 33 unit tests and 3 doc tests (163 in
 the debug suite), including oracle-backed random/adversarial suites, negative
 controls, and the text-form tests. The maintainers also run the full workspace
 gate before a release.

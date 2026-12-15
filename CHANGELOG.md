@@ -1,3 +1,19 @@
+# Changelog
+
+## 0.3.0 — 15 December 2026
+
+- New public `WideBalanced38::try_gcd`: greatest common divisor as a canonical
+  nonnegative value, computed with a dense base-38 binary gcd
+  (`gcd(0, 0) = 0`, `gcd(a, 0) = |a|`; operand signs are ignored;
+  `OperandTooLong` / `AllocationFailed` errors are documented).
+- Exactness-preserving fast paths: Euclidean division skips leading zero
+  quotient steps, uses a top-digit quotient estimate with exact correction,
+  and has a one-pass dense scalar branch for divisors of at most three
+  balanced digits (including ±1); multiplication has fast paths for ±1 and
+  one-digit operands. Division and multiplication results are unchanged.
+- Test-only dev-dependency `balanced38` bumped to 1.2.2 (the previous 1.2.1
+  was yanked); the native arithmetic path does not link it.
+
 ## 0.2.0 — 13 December 2026
 
 - **Breaking:** `PrimeEvidence` gains `TwelveWitnessBound { witness_set,
@@ -7,8 +23,6 @@
   OEIS A014233). **PROVED (paper + code)**, not Lean, not ESTABLISHED.
 - `ψ₁₂` itself and everything above stays `ProbablePrime` / `Inconclusive`.
 - The bound path reports the work meter (`Some(meter.spent())`).
-
-# Changelog
 
 ## 0.1.1 — 10 December 2026
 

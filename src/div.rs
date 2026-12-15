@@ -103,6 +103,16 @@ impl Dense {
         Ok(Self { digits })
     }
 
+    /// Build a canonical dense value from a little-endian digit slice.
+    fn from_slice(slice: &[u8]) -> Result<Self, ArithmeticError> {
+        let mut digits = Vec::new();
+        digits
+            .try_reserve_exact(slice.len())
+            .map_err(|_| ArithmeticError::AllocationFailed)?;
+        digits.extend_from_slice(slice);
+        Ok(Self::from_vec(digits))
+    }
+
     /// Numeric comparison. Canonical dense values: longer is larger.
     fn cmp(&self, other: &Self) -> Ordering {
         match self.digits.len().cmp(&other.digits.len()) {
@@ -185,23 +195,115 @@ impl Dense {
             self.digits.pop();
         }
     }
-}
 
-/// Exact binary search for `q in 0..=37` with
-/// `q*divisor <= r < (q+1)*divisor`.
-fn select_quotient_digit(r: &Dense, divisor: &Dense) -> Result<u8, ArithmeticError> {
-    let mut lo: u8 = 0;
-    let mut hi: u8 = 37;
-    while lo < hi {
-        let mid = lo + (hi - lo + 1) / 2;
-        let product = divisor.mul_digit(mid)?;
-        if product.cmp(r) == Ordering::Greater {
-            hi = mid - 1;
-        } else {
-            lo = mid;
+    /// Whether the dense value is even. Zero counts as even.
+    fn is_even(&self) -> bool {
+        self.digits.first().map_or(true, |&d| d % 2 == 0)
+    }
+
+    /// Divide an even dense value by 2. Precondition: `self.is_even()`.
+    fn div2(&self) -> Result<Self, ArithmeticError> {
+        debug_assert!(self.is_even());
+        let mut digits = Vec::new();
+        digits
+            .try_reserve_exact(self.digits.len())
+            .map_err(|_| ArithmeticError::AllocationFailed)?;
+        let mut carry: u8 = 0;
+        for i in (0..self.digits.len()).rev() {
+            let cur = u16::from(carry) * 38 + u16::from(self.digits[i]);
+            digits.push((cur / 2) as u8);
+            carry = (cur % 2) as u8;
+        }
+        assert_eq!(carry, 0, "internal: dense div2 on an odd value");
+        digits.reverse();
+        Ok(Self::from_vec(digits))
+    }
+
+    /// Double the dense value in place (`self *= 2`).
+    fn mul2(&mut self) {
+        let mut carry: u16 = 0;
+        for d in &mut self.digits {
+            let t = u16::from(*d) * 2 + carry;
+            *d = (t % 38) as u8;
+            carry = t / 38;
+        }
+        if carry != 0 {
+            self.digits.push(carry as u8);
         }
     }
-    Ok(lo)
+}
+
+/// Largest `q in 0..=37` with `q*divisor <= r`, returned with `q*divisor`.
+///
+/// Precondition: `r < 38*divisor`. For `m >= 2` the initial guess is the
+/// quotient of the top two/three remainder digits by the top two divisor
+/// digits; the exact correction loop needs at most two steps because
+/// `|r/D - r_hi/d_hi| < max(d_hi, r_hi)/d_hi^2 < 1.03` for `d_hi >= 38`
+/// (see OP 007Q), and is bounded by 37 in any case.
+fn select_quotient_digit(
+    r: &Dense,
+    divisor: &Dense,
+) -> Result<(u8, Dense), ArithmeticError> {
+    let m = divisor.len();
+    debug_assert!(m >= 1);
+
+    // Single-digit divisor: exact from the one or two remainder digits.
+    if m == 1 {
+        let b = u32::from(divisor.digits[0]);
+        let mut r_val = 0u32;
+        if let Some(&hi) = r.digits.get(1) {
+            r_val += 38 * u32::from(hi);
+        }
+        if let Some(&lo) = r.digits.first() {
+            r_val += u32::from(lo);
+        }
+        debug_assert!(r.digits.len() <= 2);
+        let q = (r_val / b) as u8;
+        let product = divisor.mul_digit(q)?;
+        return Ok((q, product));
+    }
+
+    // Fast path: r < divisor means q = 0.
+    if r.cmp(divisor) == Ordering::Less {
+        return Ok((0, Dense::zero()));
+    }
+
+    let r_len = r.len();
+    assert!(
+        r_len == m || r_len == m + 1,
+        "internal: remainder outside [0, 38*divisor)"
+    );
+    let d_hi = u32::from(divisor.digits[m - 1]) * 38
+        + u32::from(divisor.digits[m - 2]);
+    let r_hi = if r_len == m {
+        u32::from(r.digits[m - 1]) * 38 + u32::from(r.digits[m - 2])
+    } else {
+        u32::from(r.digits[m]) * 38 * 38
+            + u32::from(r.digits[m - 1]) * 38
+            + u32::from(r.digits[m - 2])
+    };
+    let mut q = (r_hi / d_hi).min(37) as u8;
+    let mut product = divisor.mul_digit(q)?;
+
+    let mut corrections: u32 = 0;
+    while q > 0 && product.cmp(r) == Ordering::Greater {
+        q -= 1;
+        product = divisor.mul_digit(q)?;
+        corrections += 1;
+        debug_assert!(corrections <= 3, "quotient estimate correction bound");
+    }
+    debug_assert!(product.cmp(r) != Ordering::Greater);
+    while q < 37 {
+        let next = divisor.mul_digit(q + 1)?;
+        if next.cmp(r) == Ordering::Greater {
+            break;
+        }
+        q += 1;
+        product = next;
+        corrections += 1;
+        debug_assert!(corrections <= 3, "quotient estimate correction bound");
+    }
+    Ok((q, product))
 }
 
 /// Dense magnitude division: `dividend = divisor*q + r`, `0 <= r < divisor`.
@@ -219,19 +321,25 @@ fn div_rem_dense(
     let m = divisor.len();
     let q_len = n - m + 1;
 
+    // The first `m - 1` dividend digits cannot produce a non-zero quotient
+    // digit: every prefix of fewer than `m` dense digits is less than the
+    // `m`-digit divisor. Start the remainder at that top prefix and run the
+    // quotient search only for the `q_len = n - m + 1` remaining positions.
+    // (For `m == 1` the prefix is empty and `q_len == n`.)
+    let mut remainder = Dense::from_slice(&dividend.digits[n - m + 1..])?;
+    debug_assert!(remainder.cmp(divisor) == Ordering::Less);
+
     let mut q_digits: Vec<u8> = Vec::new();
     q_digits
         .try_reserve_exact(q_len)
         .map_err(|_| ArithmeticError::AllocationFailed)?;
     q_digits.resize(q_len, 0);
 
-    let mut remainder = Dense::zero();
-    for i in (0..n).rev() {
+    for i in (0..q_len).rev() {
         // Bring down dividend digit i. This is `38*r + d`.
         remainder = remainder.shl_add(dividend.digits[i])?;
 
-        let q_digit = select_quotient_digit(&remainder, divisor)?;
-        let product = divisor.mul_digit(q_digit)?;
+        let (q_digit, product) = select_quotient_digit(&remainder, divisor)?;
         remainder.sub_assign(&product);
 
         // Invariant: `0 <= remainder < divisor`. Nonnegativity is by
@@ -244,19 +352,82 @@ fn div_rem_dense(
             "dense remainder invariant broken"
         );
 
-        // Quotient digit i is at position i; above the quotient length it
-        // must be zero (the quotient has `n - m + 1` digits).
-        if i < q_len {
-            q_digits[i] = q_digit;
-        } else {
-            assert_eq!(
-                q_digit, 0,
-                "internal: quotient digit above quotient length"
-            );
-        }
+        // Quotient digit i is at position i; the quotient has `q_len`
+        // positions, and `Dense::from_vec` trims a zero top digit.
+        q_digits[i] = q_digit;
     }
 
     Ok((Dense::from_vec(q_digits), remainder))
+}
+
+/// Euclidean gcd of two u64 values.
+fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a
+}
+
+/// GCD when `small` is nonzero and has at most three balanced digits
+/// (value in `[-26676, 28158]`). Reduces `big` modulo `|small|` with a
+/// balanced digit walk and finishes with a u64 Euclidean gcd.
+fn small_gcd(small: &WideBalanced38, big: &WideBalanced38) -> WideBalanced38 {
+    let mut value: i64 = 0;
+    let mut place: i64 = 1;
+    for &d in small.as_digits() {
+        value += i64::from(d) * place;
+        place *= 38;
+    }
+    let s = value.unsigned_abs();
+    debug_assert!(s != 0);
+    let m = s as i64;
+    let mut r: i64 = 0;
+    for &d in big.as_digits().iter().rev() {
+        r = (r * 38 + i64::from(d)).rem_euclid(m);
+    }
+    let g = gcd_u64(r.unsigned_abs(), s);
+    WideBalanced38::from_i128(i128::from(g))
+}
+
+/// Binary gcd of two nonnegative dense magnitudes. Returns canonical dense.
+///
+/// Removes common factors of two, keeps `a` odd, and repeatedly strips twos
+/// from `b`, swaps so `a <= b`, and subtracts. Only halving, doubling and
+/// subtraction are used; there is no dense long division in the loop.
+fn gcd_dense(mut a: Dense, mut b: Dense) -> Result<Dense, ArithmeticError> {
+    if a.is_zero() {
+        return Ok(b);
+    }
+    if b.is_zero() {
+        return Ok(a);
+    }
+    let mut shift: usize = 0;
+    while a.is_even() && b.is_even() {
+        a = a.div2()?;
+        b = b.div2()?;
+        shift += 1;
+    }
+    while a.is_even() {
+        a = a.div2()?;
+    }
+    loop {
+        while b.is_even() {
+            b = b.div2()?;
+        }
+        if a.cmp(&b) == Ordering::Greater {
+            std::mem::swap(&mut a, &mut b);
+        }
+        b.sub_assign(&a);
+        if b.is_zero() {
+            break;
+        }
+    }
+    for _ in 0..shift {
+        a.mul2();
+    }
+    Ok(a)
 }
 
 /// Convert a canonical nonnegative balanced value to dense digits.
@@ -405,6 +576,64 @@ pub(crate) fn try_rem_wide(
     dense_to_balanced(&remainder)
 }
 
+/// Euclidean division when `divisor` is nonzero and has at most three
+/// balanced digits (magnitude in `1..=28158`). One-pass dense division by
+/// the scalar magnitude; no per-digit quotient search or `shl_add`.
+fn div_rem_small(
+    dividend: &WideBalanced38,
+    divisor: &WideBalanced38,
+) -> Result<(WideBalanced38, WideBalanced38), ArithmeticError> {
+    let mut dv: i64 = 0;
+    let mut place: i64 = 1;
+    for &d in divisor.as_digits() {
+        dv += i64::from(d) * place;
+        place *= 38;
+    }
+    let b_abs = dv.unsigned_abs();
+    debug_assert!(b_abs != 0);
+    let divisor_negative = dv < 0;
+
+    if b_abs == 1 {
+        let magnitude = dividend.try_abs()?;
+        let q = if dividend.is_negative() ^ divisor_negative {
+            magnitude.try_neg()?
+        } else {
+            magnitude
+        };
+        return Ok((q, WideBalanced38::from_i128(0)));
+    }
+
+    let dividend_negative = dividend.is_negative();
+    let magnitude = dividend.try_abs()?;
+    let dense = balanced_to_dense(&magnitude)?;
+    let mut q_digits: Vec<u8> = Vec::new();
+    q_digits
+        .try_reserve_exact(dense.len())
+        .map_err(|_| ArithmeticError::AllocationFailed)?;
+    let mut rem: u64 = 0;
+    for &digit in dense.as_slice().iter().rev() {
+        let cur = rem * 38 + u64::from(digit);
+        q_digits.push((cur / b_abs) as u8);
+        rem = cur % b_abs;
+    }
+    q_digits.reverse();
+    let q0 = dense_to_balanced(&Dense::from_vec(q_digits))?;
+    let one = WideBalanced38::from_i128(1);
+    let (mut q, r) = if !dividend_negative {
+        (q0, WideBalanced38::from_i128(i128::from(rem)))
+    } else if rem == 0 {
+        (q0.try_neg()?, WideBalanced38::from_i128(0))
+    } else {
+        let q_plus = q0.try_add(&one)?;
+        let q = q_plus.try_neg()?;
+        (q, WideBalanced38::from_i128(i128::from(b_abs - rem)))
+    };
+    if divisor_negative {
+        q = q.try_neg()?;
+    }
+    Ok((q, r))
+}
+
 /// Pure length policy, checked before any allocation.
 fn width_error(dividend_len: usize, divisor_len: usize) -> Option<ArithmeticError> {
     let longest = dividend_len.max(divisor_len);
@@ -453,6 +682,11 @@ impl WideBalanced38 {
         // 3. Zero dividend.
         if self.is_zero() {
             return Ok((Self::zero(), Self::zero()));
+        }
+
+        // 3b. Small-divisor fast path (at most three balanced digits).
+        if divisor.len() <= 3 {
+            return div_rem_small(self, divisor);
         }
 
         let dividend_negative = self.is_negative();
@@ -505,6 +739,63 @@ impl WideBalanced38 {
             let r = magnitude_b.try_sub(&r0)?;
             Ok((q, r))
         }
+    }
+
+    /// Greatest common divisor of `self` and `other`, as a canonical
+    /// nonnegative value.
+    ///
+    /// `gcd(0, 0) = 0`, `gcd(a, 0) = |a|`, and the sign of either operand is
+    /// ignored. Uses a dense base-38 binary gcd (halving, subtraction and
+    /// comparison only) after one conversion of each magnitude.
+    ///
+    /// # Errors
+    ///
+    /// - [`ArithmeticError::OperandTooLong`] if either operand exceeds the
+    ///   practical operand policy;
+    /// - [`ArithmeticError::AllocationFailed`] if a working buffer cannot be
+    ///   allocated.
+    pub fn try_gcd(&self, other: &Self) -> Result<Self, ArithmeticError> {
+        let limit = MAX_OPERAND_DIGITS;
+        if self.len() > limit {
+            return Err(ArithmeticError::OperandTooLong {
+                digits: self.len(),
+                limit,
+            });
+        }
+        if other.len() > limit {
+            return Err(ArithmeticError::OperandTooLong {
+                digits: other.len(),
+                limit,
+            });
+        }
+        if self.is_zero() {
+            return other.try_abs();
+        }
+        if other.is_zero() {
+            return self.try_abs();
+        }
+        // Small-operand fast path: at most three balanced digits fit in
+        // i64; reduce the other operand modulo it by a digit walk.
+        if self.len() <= 3 {
+            return Ok(small_gcd(self, other));
+        }
+        if other.len() <= 3 {
+            return Ok(small_gcd(other, self));
+        }
+        let a = if self.is_negative() {
+            self.try_abs()?
+        } else {
+            self.clone()
+        };
+        let b = if other.is_negative() {
+            other.try_abs()?
+        } else {
+            other.clone()
+        };
+        let dense_a = balanced_to_dense(&a)?;
+        let dense_b = balanced_to_dense(&b)?;
+        let dense_g = gcd_dense(dense_a, dense_b)?;
+        dense_to_balanced(&dense_g)
     }
 }
 
@@ -750,12 +1041,20 @@ mod div_adversarial_dense {
         for divisor in &divisors {
             for q in 0..=37u8 {
                 for r in boundary_remainders(divisor, q) {
-                    let got = select_quotient_digit(&r, divisor).unwrap();
+                    let (got, product) =
+                        select_quotient_digit(&r, divisor).unwrap();
                     let expected = expected_quotient_digit(&r, divisor);
                     assert_eq!(
                         got,
                         expected,
                         "q={q} r={:?} divisor={:?}",
+                        r.as_slice(),
+                        divisor.as_slice()
+                    );
+                    assert_eq!(
+                        product,
+                        divisor.mul_digit(got).unwrap(),
+                        "product q={q} r={:?} divisor={:?}",
                         r.as_slice(),
                         divisor.as_slice()
                     );
@@ -800,6 +1099,351 @@ mod div_adversarial_dense {
             }
         }
         println!("CASES div_adversarial.dense_division = {cases}");
+    }
+
+    /// Long divisors with top digit 1 and trailing 37s (worst case for a
+    /// one-digit estimate), top 1/second 0, and top 37/37 with zero lower
+    /// digits. Exercises the estimate + correction path at every boundary.
+    fn long_divisors() -> Vec<Dense> {
+        let mut out = Vec::new();
+        // Top digit 1, all lower digits 37.
+        for m in [3usize, 4, 8, 16] {
+            let mut digits = vec![37u8; m];
+            digits[m - 1] = 1;
+            out.push(Dense::from_vec(digits));
+        }
+        // Top digit 1, second digit 0, lower digits 37.
+        for m in [3usize, 4, 8] {
+            let mut digits = vec![37u8; m];
+            digits[m - 1] = 1;
+            digits[m - 2] = 0;
+            out.push(Dense::from_vec(digits));
+        }
+        // Top two digits 37/37, lower digits 0.
+        for m in [3usize, 4, 8] {
+            let mut digits = vec![0u8; m];
+            digits[m - 1] = 37;
+            digits[m - 2] = 37;
+            out.push(Dense::from_vec(digits));
+        }
+        out
+    }
+
+    #[test]
+    fn div_adversarial_long_divisor_quotient_digits() {
+        let mut cases = 0u64;
+        for divisor in &long_divisors() {
+            let b_minus_one = sub_one(divisor);
+            for q in 0..=37u8 {
+                for r in boundary_remainders(divisor, q) {
+                    let (got, product) =
+                        select_quotient_digit(&r, divisor).unwrap();
+                    let expected = expected_quotient_digit(&r, divisor);
+                    assert_eq!(
+                        got,
+                        expected,
+                        "long q={q} r={:?} divisor={:?}",
+                        r.as_slice(),
+                        divisor.as_slice()
+                    );
+                    assert_eq!(
+                        product,
+                        divisor.mul_digit(got).unwrap(),
+                        "long product q={q} divisor={:?}",
+                        divisor.as_slice()
+                    );
+                    cases += 1;
+                }
+
+                // q*D, q*D+1 and (q+1)*D-1 through div_rem_dense.
+                let qb = divisor.mul_digit(q).unwrap();
+                for r in [
+                    Dense::zero(),
+                    add_one(&Dense::zero()),
+                    b_minus_one.clone(),
+                ] {
+                    let dividend = add_dense(&qb, &r);
+                    let (got_q, got_r) =
+                        div_rem_dense(&dividend, divisor).unwrap();
+                    assert_eq!(
+                        got_q,
+                        Dense::from_vec(vec![q]),
+                        "long div q={q} divisor={:?}",
+                        divisor.as_slice()
+                    );
+                    assert_eq!(
+                        got_r,
+                        r,
+                        "long rem q={q} divisor={:?}",
+                        divisor.as_slice()
+                    );
+                    cases += 1;
+                }
+
+                // q*D - 1 = (q-1)*D + (D-1) for q > 0.
+                if q > 0 {
+                    let dividend = sub_one(&qb);
+                    let (got_q, got_r) =
+                        div_rem_dense(&dividend, divisor).unwrap();
+                    assert_eq!(
+                        got_q,
+                        Dense::from_vec(vec![q - 1]),
+                        "long div-1 q={q} divisor={:?}",
+                        divisor.as_slice()
+                    );
+                    assert_eq!(
+                        got_r,
+                        b_minus_one,
+                        "long rem-1 q={q} divisor={:?}",
+                        divisor.as_slice()
+                    );
+                    cases += 1;
+                }
+            }
+        }
+        println!("CASES div_adversarial.long_divisor_quotient = {cases}");
+    }
+
+    #[test]
+    fn div_adversarial_long_divisor_oracle() {
+        let mut cases = 0u64;
+        for m in [3usize, 4, 8, 16] {
+            // Dense digits [37, ..., 37, 1] = 2*38^(m-1) - 1.
+            let mut p = WideBalanced38::from_i128(1);
+            let base = WideBalanced38::from_i128(38);
+            for _ in 0..(m - 1) {
+                p = p.try_mul(&base).unwrap();
+            }
+            let divisor = p
+                .try_mul(&WideBalanced38::from_i128(2))
+                .unwrap()
+                .try_sub(&WideBalanced38::from_i128(1))
+                .unwrap();
+            assert_eq!(divisor.len(), m);
+
+            for k in 0..8u64 {
+                let width = m + 1 + (k as usize % 3);
+                let dividend =
+                    positive_wide(width, 20261214 + m as u64 * 100 + k);
+                let got = dividend.try_rem_euclidean(&divisor).unwrap();
+                let expected = Oracle::rem_euclidean(
+                    &Oracle::from_digits(dividend.as_digits()),
+                    &Oracle::from_digits(divisor.as_digits()),
+                )
+                .unwrap();
+                assert_eq!(
+                    Oracle::from_digits(got.as_digits()),
+                    expected,
+                    "long oracle rem m={m} k={k}"
+                );
+
+                let (q, r) =
+                    dividend.try_div_rem_euclidean(&divisor).unwrap();
+                let reconstructed = divisor
+                    .try_mul(&q)
+                    .unwrap()
+                    .try_add(&r)
+                    .unwrap();
+                assert_eq!(
+                    reconstructed, dividend,
+                    "long oracle reconstruct m={m} k={k}"
+                );
+                assert_eq!(
+                    Oracle::from_digits(r.as_digits()),
+                    expected,
+                    "long oracle r m={m} k={k}"
+                );
+                cases += 1;
+            }
+        }
+        println!("CASES div_adversarial.long_divisor_oracle = {cases}");
+    }
+
+    #[test]
+    fn dense_div2_mul2_roundtrip() {
+        let mut cases = 0u64;
+        for n in 0u32..500 {
+            let w = WideBalanced38::from_i128(i128::from(n));
+            let d = balanced_to_dense(&w).unwrap();
+            if d.is_even() {
+                let half = d.div2().unwrap();
+                let mut back = half.clone();
+                back.mul2();
+                assert_eq!(back, d, "n={n}");
+                cases += 1;
+            }
+        }
+        let mut big = WideBalanced38::from_i128(2);
+        let base = WideBalanced38::from_i128(38);
+        for _ in 0..40 {
+            big = big.try_mul(&base).unwrap();
+        }
+        let d = balanced_to_dense(&big).unwrap();
+        let half = d.div2().unwrap();
+        let mut back = half.clone();
+        back.mul2();
+        assert_eq!(back, d);
+        cases += 1;
+        println!("CASES dense.div2_mul2 = {cases}");
+    }
+
+    #[test]
+    fn gcd_small_signs_and_shifts() {
+        let g = |n: i128| WideBalanced38::from_i128(n);
+        let cases = [
+            (0, 0, 0),
+            (0, 5, 5),
+            (5, 0, 5),
+            (12, 18, 6),
+            (-12, 18, 6),
+            (12, -18, 6),
+            (-12, -18, 6),
+            (17, 13, 1),
+            (38, 57, 19),
+            (1, 1, 1),
+            (-1, 1, 1),
+            (144, 144, 144),
+            (7, 0, 7),
+        ];
+        for (a, b, want) in cases {
+            assert_eq!(g(a).try_gcd(&g(b)).unwrap(), g(want), "a={a} b={b}");
+            assert_eq!(g(b).try_gcd(&g(a)).unwrap(), g(want), "comm a={a} b={b}");
+        }
+        for a in 0..=30u32 {
+            for b in 0..=30u32 {
+                let va = g(1i128 << a);
+                let vb = g(1i128 << b);
+                let want = g(1i128 << a.min(b));
+                assert_eq!(va.try_gcd(&vb).unwrap(), want, "a={a} b={b}");
+            }
+        }
+        let mut fa = g(1);
+        let mut fb = g(1);
+        for _ in 0..60 {
+            let c = fa.try_add(&fb).unwrap();
+            fa = fb;
+            fb = c;
+        }
+        assert_eq!(fa.try_gcd(&fb).unwrap(), g(1));
+    }
+
+    fn oracle_gcd(mut a: Oracle, mut b: Oracle) -> Oracle {
+        let zero = Oracle::zero();
+        while b.cmp_value(&zero) != Ordering::Equal {
+            let r = Oracle::rem_euclidean(&a, &b).unwrap();
+            a = b;
+            b = r;
+        }
+        a
+    }
+
+    #[test]
+    fn gcd_random_oracle() {
+        let widths = [1usize, 2, 3, 25, 100, 512];
+        let mut cases = 0u64;
+        for (ia, &wa) in widths.iter().enumerate() {
+            for (ib, &wb) in widths.iter().enumerate() {
+                for k in 0..3u64 {
+                    let a = positive_wide(
+                        wa,
+                        2026121400 + (ia as u64) * 1000 + (ib as u64) * 100 + k,
+                    );
+                    let b = positive_wide(
+                        wb,
+                        2026121499 + (ia as u64) * 1000 + (ib as u64) * 100 + k,
+                    );
+                    let got = a.try_gcd(&b).unwrap();
+                    let expected = oracle_gcd(
+                        Oracle::from_digits(a.as_digits()),
+                        Oracle::from_digits(b.as_digits()),
+                    );
+                    assert_eq!(
+                        Oracle::from_digits(got.as_digits()),
+                        expected,
+                        "wa={wa} wb={wb} k={k}"
+                    );
+                    let (qa, ra) = a.try_div_rem_euclidean(&got).unwrap();
+                    let (qb, rb) = b.try_div_rem_euclidean(&got).unwrap();
+                    assert!(ra.is_zero() && rb.is_zero(), "division wa={wa} wb={wb}");
+                    let one = WideBalanced38::from_i128(1);
+                    assert_eq!(qa.try_gcd(&qb).unwrap(), one, "coprime quotients");
+                    cases += 1;
+                }
+            }
+        }
+        println!("CASES gcd.random_oracle = {cases}");
+    }
+
+    #[test]
+    fn gcd_width_policy() {
+        let over = positive_wide(MAX_OPERAND_DIGITS + 1, 7);
+        let one = WideBalanced38::from_i128(1);
+        assert!(matches!(
+            over.try_gcd(&one),
+            Err(ArithmeticError::OperandTooLong { digits, limit })
+                if digits == MAX_OPERAND_DIGITS + 1 && limit == MAX_OPERAND_DIGITS
+        ));
+        assert!(matches!(
+            one.try_gcd(&over),
+            Err(ArithmeticError::OperandTooLong { digits, limit })
+                if digits == MAX_OPERAND_DIGITS + 1 && limit == MAX_OPERAND_DIGITS
+        ));
+        assert_eq!(one.try_gcd(&one).unwrap(), one);
+    }
+
+    #[test]
+    fn div_small_divisor_oracle() {
+        let mut cases = 0u64;
+        let divisor_widths = [1usize, 2, 3];
+        let dividend_widths = [1usize, 2, 3, 25, 100, 512];
+        for (di, &dw) in divisor_widths.iter().enumerate() {
+            for (ai, &aw) in dividend_widths.iter().enumerate() {
+                for k in 0..3u64 {
+                    let a = positive_wide(
+                        aw,
+                        2026121400 + (di as u64) * 1000 + (ai as u64) * 100 + k,
+                    );
+                    let b = positive_wide(
+                        dw,
+                        2026121499 + (di as u64) * 1000 + (ai as u64) * 100 + k,
+                    );
+                    for (a_neg, b_neg) in [(false, false), (true, false), (false, true), (true, true)] {
+                        let aa = if a_neg { a.try_neg().unwrap() } else { a.clone() };
+                        let bb = if b_neg { b.try_neg().unwrap() } else { b.clone() };
+                        let (q, r) = aa.try_div_rem_euclidean(&bb).unwrap();
+                        let oa = Oracle::from_digits(aa.as_digits());
+                        let ob = Oracle::from_digits(bb.as_digits());
+                        let (oq, or) = Oracle::div_rem_euclidean(&oa, &ob).unwrap();
+                        assert_eq!(
+                            Oracle::from_digits(q.as_digits()),
+                            oq,
+                            "q dw={dw} aw={aw} k={k} neg=({a_neg},{b_neg})"
+                        );
+                        assert_eq!(
+                            Oracle::from_digits(r.as_digits()),
+                            or,
+                            "r dw={dw} aw={aw} k={k} neg=({a_neg},{b_neg})"
+                        );
+                        cases += 1;
+                    }
+                    // Exact multiples.
+                    for q0 in [-5i128, -1, 0, 1, 5, 37] {
+                        let qv = WideBalanced38::from_i128(q0);
+                        let prod = b.try_mul(&qv).unwrap();
+                        let (q, r) = prod.try_div_rem_euclidean(&b).unwrap();
+                        assert_eq!(q, qv, "exact q dw={dw} q0={q0}");
+                        assert!(r.is_zero(), "exact r dw={dw} q0={q0}");
+                        cases += 1;
+                    }
+                    // Zero dividend.
+                    let z = WideBalanced38::from_i128(0);
+                    let (q, r) = z.try_div_rem_euclidean(&b).unwrap();
+                    assert!(q.is_zero() && r.is_zero());
+                    cases += 1;
+                }
+            }
+        }
+        println!("CASES div.small_divisor_oracle = {cases}");
     }
 
     fn next_u64(state: &mut u64) -> u64 {

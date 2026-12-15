@@ -66,6 +66,49 @@ impl WideBalanced38 {
             return Ok(Self::zero());
         }
 
+        // Fast paths for ±1 and one-digit operands (the existing width
+        // checks above are preserved).
+        if la == 1 && (self.digits[0] == 1 || self.digits[0] == -1) {
+            return if self.digits[0] == 1 {
+                Ok(other.clone())
+            } else {
+                other.try_neg()
+            };
+        }
+        if lb == 1 && (other.digits[0] == 1 || other.digits[0] == -1) {
+            return if other.digits[0] == 1 {
+                Ok(self.clone())
+            } else {
+                self.try_neg()
+            };
+        }
+        if la == 1 || lb == 1 {
+            let (scalar, long) = if la == 1 {
+                (self.digits[0], other)
+            } else {
+                (other.digits[0], self)
+            };
+            let mut digits: Vec<i8> = Vec::new();
+            digits
+                .try_reserve_exact(long.digits.len() + 1)
+                .map_err(|_| ArithmeticError::AllocationFailed)?;
+            let mut carry: i64 = 0;
+            for &d in &long.digits {
+                let t = i64::from(d) * i64::from(scalar) + carry;
+                let r = t.rem_euclid(38);
+                let dd = if r > 19 { r - 38 } else { r };
+                digits.push(dd as i8);
+                carry = t.div_euclid(38) + i64::from(r > 19);
+            }
+            while carry != 0 {
+                let r = carry.rem_euclid(38);
+                let dd = if r > 19 { r - 38 } else { r };
+                digits.push(dd as i8);
+                carry = carry.div_euclid(38) + i64::from(r > 19);
+            }
+            return Self::try_from_canonical(digits);
+        }
+
         let n = la.min(lb);
         let total = la.checked_add(lb).ok_or(ArithmeticError::AllocationFailed)?;
 
@@ -204,4 +247,28 @@ mod tests {
         // would abort immediately if it tried to allocate; it returns at once.
         assert!(width_refusal(usize::MAX, usize::MAX).is_some());
     }
+    #[test]
+    fn mul_unit_and_single_digit_fast_paths() {
+        let one = WideBalanced38::from_i128(1);
+        let neg_one = WideBalanced38::from_i128(-1);
+        let a = WideBalanced38::from_i128(123_456_789);
+        assert_eq!(a.try_mul(&one).unwrap(), a);
+        assert_eq!(a.try_mul(&neg_one).unwrap(), a.try_neg().unwrap());
+        assert_eq!(one.try_mul(&a).unwrap(), a);
+        assert_eq!(neg_one.try_mul(&a).unwrap(), a.try_neg().unwrap());
+        for s in -18..=19i128 {
+            if s == 0 {
+                continue;
+            }
+            let sv = WideBalanced38::from_i128(s);
+            let p = a.try_mul(&sv).unwrap();
+            let want = WideBalanced38::from_i128(123_456_789i128 * s);
+            assert_eq!(p, want, "s={s}");
+            assert_eq!(sv.try_mul(&a).unwrap(), want, "left s={s}");
+        }
+        let b = WideBalanced38::from_i128(38);
+        let s = WideBalanced38::from_i128(19);
+        assert_eq!(s.try_mul(&b).unwrap(), b.try_mul(&s).unwrap());
+    }
+
 }
