@@ -47,6 +47,10 @@ use core::cmp::Ordering;
 
 use crate::{ArithmeticError, WideBalanced38, MAX_OPERAND_DIGITS};
 
+#[cfg(test)]
+#[path = "../tests/support/oracle.rs"]
+mod oracle;
+
 /// Internal derived-intermediate allowance for modular multiplication.
 ///
 /// A product of two public 4096-digit operands can be up to 8192 digits.
@@ -921,7 +925,7 @@ mod tests {
 #[cfg(test)]
 mod div_adversarial_dense {
     use super::*;
-    use b38_oracle::Oracle;
+    use super::oracle::Oracle;
 
     fn add_one(a: &Dense) -> Dense {
         let mut digits = a.as_slice().to_vec();

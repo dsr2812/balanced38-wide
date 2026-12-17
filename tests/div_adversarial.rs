@@ -8,7 +8,7 @@
 
 mod support;
 
-use b38_oracle::{BigInt, Oracle};
+use support::oracle::{BigInt, Oracle};
 use support::{
     check_div_rem, check_div_rem_digits, pow2, random_digits_exact, value, Rng,
 };

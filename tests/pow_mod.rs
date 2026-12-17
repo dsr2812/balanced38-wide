@@ -3,7 +3,7 @@
 
 mod support;
 
-use b38_oracle::Oracle;
+use support::oracle::Oracle;
 use support::{
     check_mod_result, check_pow_mod, random_digits_exact, value,
 };

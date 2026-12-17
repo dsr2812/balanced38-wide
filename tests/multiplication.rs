@@ -2,7 +2,7 @@
 
 mod support;
 
-use b38_oracle::{minimal_positive_digit_count, Oracle};
+use support::oracle::{minimal_positive_digit_count, Oracle};
 use support::{all, alternating, canonical_ok, check_mul, pow2, sparse, value};
 use wide_b38::WideBalanced38;
 

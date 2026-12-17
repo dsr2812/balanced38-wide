@@ -3,7 +3,7 @@
 
 mod support;
 
-use b38_oracle::{BigInt, Oracle};
+use support::oracle::{BigInt, Oracle};
 use support::{
     check_primality, random_digits_exact, validate_composite_evidence, value,
     FIXED_WITNESSES, SMALL_FILTER,
@@ -644,7 +644,7 @@ fn nontrivial_square_root_branch_is_exercised() {
     );
     assert_eq!(
         Oracle::witness_trace(&oracle_n, 2).unwrap().kind,
-        b38_oracle::WitnessKind::HitOne(1),
+        support::oracle::WitnessKind::HitOne(1),
         "the independent trace must show the root at index 1"
     );
 

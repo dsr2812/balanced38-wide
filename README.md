@@ -29,7 +29,7 @@ the arm.
 
 ## Properties
 
-- No normal dependencies; the BigUint oracle (`b38_oracle`) is test-only.
+- No normal dependencies; the BigUint oracle is test-only and embedded at `tests/support/oracle.rs` so packaged-crate tests are self-contained.
 - No `unsafe` code.
 - Arbitrary width in the representation and arithmetic.
 - `from_i128` / `checked_to_i128` are boundary conversions only; the outgoing
@@ -97,7 +97,9 @@ cargo test --locked --offline -p wide_b38
 
 The crate has 127 integration tests, 33 unit tests and 3 doc tests (163 in
 the debug suite), including oracle-backed random/adversarial suites, negative
-controls, and the text-form tests. The maintainers also run the full workspace
+controls, and the text-form tests. The oracle source is embedded in
+`tests/support/oracle.rs`, so the crate tarball tests do not depend on the
+unpublished `b38_oracle` crate. The maintainers also run the full workspace
 gate before a release.
 
 ## Examples

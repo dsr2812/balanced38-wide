@@ -4,7 +4,7 @@
 
 mod support;
 
-use b38_oracle::{BigInt, Oracle};
+use support::oracle::{BigInt, Oracle};
 use support::value;
 use wide_b38::{ArithmeticError, WideBalanced38, MAX_OPERAND_DIGITS};
 

@@ -12,7 +12,7 @@
 mod support;
 
 use balanced38::{dense_digit, Balanced38};
-use b38_oracle::Oracle;
+use support::oracle::Oracle;
 use support::{all, random_digits_exact, value};
 use wide_b38::WideBalanced38;
 

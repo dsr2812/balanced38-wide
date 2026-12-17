@@ -5,7 +5,7 @@ mod support;
 
 use std::cmp::Ordering;
 
-use b38_oracle::Oracle;
+use support::oracle::Oracle;
 use support::{random_digits, random_digits_exact, value};
 use wide_b38::WideBalanced38;
 

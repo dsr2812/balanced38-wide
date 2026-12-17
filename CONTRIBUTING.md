@@ -94,8 +94,9 @@ refutes it.
 
 ## The two-lane rule
 
-The native lane (`wide_b38`) and the oracle lane (`b38_oracle`) stay
-code-disjoint. Do not share helpers, traits, or conversions that would let
+The native lane (`wide_b38`) and the oracle lane (embedded at
+`tests/support/oracle.rs`; standalone `b38_oracle` source in `oracle/` or the
+sibling crate) stay code-disjoint. Do not share helpers, traits, or conversions that would let
 one compute the other's answer. A test may call both; the implementations
 must not call each other.
 

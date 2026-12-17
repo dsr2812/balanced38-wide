@@ -5,7 +5,9 @@
 
 #![allow(dead_code)]
 
-use b38_oracle::{BigInt, Oracle, Sign};
+pub mod oracle;
+
+use oracle::{BigInt, Oracle, Sign};
 use wide_b38::{
     Classification, CompositeEvidence, IneligibleReason, PrimeEvidence, WideBalanced38,
     WitnessSetId, DIGIT_MAX, DIGIT_MIN,
@@ -523,7 +525,7 @@ pub fn validate_composite_evidence(
                     "base {base} passes but was claimed as a strong witness"
                 ));
             }
-            if trace.kind != b38_oracle::WitnessKind::Exhausted {
+            if trace.kind != oracle::WitnessKind::Exhausted {
                 return Err("strong-witness claim does not match the oracle kind".to_string());
             }
             if trace.squarings != *squarings {
@@ -537,7 +539,7 @@ pub fn validate_composite_evidence(
             let trace = Oracle::witness_trace(&oracle_n, u32::from(*base))
                 .ok_or_else(|| "witness trace unavailable".to_string())?;
             match trace.kind {
-                b38_oracle::WitnessKind::HitOne(index) if index == *squarings => {}
+                oracle::WitnessKind::HitOne(index) if index == *squarings => {}
                 _ => {
                     return Err(format!(
                         "base {base} is not a nontrivial square root of one at index {squarings}"

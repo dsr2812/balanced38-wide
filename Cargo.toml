@@ -18,7 +18,10 @@ exclude = [".github/**", "oracle/**"]
 [dependencies]
 
 [dev-dependencies]
-b38_oracle = { path = "oracle" }
+# The oracle is embedded at tests/support/oracle.rs so packaged-crate
+# tests are self-contained; the standalone oracle/ crate is not packaged.
+num-bigint = "0.4.8"
+num-traits = "0.2.19"
 # Fixed-width comparator only. Never used by the native arithmetic path.
 balanced38 = "1.2.2"
 
