@@ -24,3 +24,19 @@ jobs:
           toolchain: 1.99.0
       - name: Test
         run: cargo test --workspace --locked
+
+  package-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.99.0
+      - name: Package and test extracted crate
+        run: |
+          cargo package --locked
+          tmp="$(mktemp -d)"
+          tar -xzf target/package/wide_b38-*.crate -C "$tmp"
+          cd "$tmp"/wide_b38-*
+          cargo test --locked

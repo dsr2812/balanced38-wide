@@ -48,6 +48,7 @@ use core::cmp::Ordering;
 use crate::{ArithmeticError, WideBalanced38, MAX_OPERAND_DIGITS};
 
 #[cfg(test)]
+#[allow(dead_code)]
 #[path = "../tests/support/oracle.rs"]
 mod oracle;
 

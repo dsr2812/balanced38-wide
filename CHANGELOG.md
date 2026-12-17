@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1 — 17 December 2026
+
+- Packaging and test fix only: packaged-crate tests no longer depend on the
+  unpublished path dev-dependency `b38_oracle`. The independent BigUint test
+  oracle is embedded at `tests/support/oracle.rs`; dev-dependencies are
+  registry crates `balanced38 = "1.2.2"`, `num-bigint = "0.4.8"` and
+  `num-traits = "0.2.19"`. No public API, algorithm or arithmetic behaviour
+  change; `[dependencies]` remains empty.
+
 ## 0.3.0 — 15 December 2026
 
 - New public `WideBalanced38::try_gcd`: greatest common divisor as a canonical

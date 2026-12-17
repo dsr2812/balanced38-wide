@@ -18,14 +18,17 @@ is released as a 0.x research preview; its API may change.
 
 ## Release status
 
-**Released 0.3.0** (15 December 2026), MIT, as a research preview. The
-published pair stays `balanced38` 1.2.2 / `libb38` 0.3.3; this crate is the
-native arbitrary-width lane. 0.3.0 adds `WideBalanced38::try_gcd` and
-exactness-preserving fast paths for multiplication and division; results and
-primality labels are unchanged from 0.2.0. 0.2.0 (13 December 2026) added the
-twelve-witness `ProvenPrime` bound and was a **breaking API release**:
-`PrimeEvidence` gained `TwelveWitnessBound`, so exhaustive matches must add
-the arm.
+**Released 0.3.1** (17 December 2026), MIT, as a research preview. 0.3.1 is a
+packaging/test-only patch: the BigUint test oracle is embedded at
+`tests/support/oracle.rs` so the crate tarball tests are self-contained; no
+public API, algorithm or arithmetic behaviour change. 0.3.0 (15 December
+2026) added `WideBalanced38::try_gcd` and exactness-preserving fast paths for
+multiplication and division; results and primality labels are unchanged from
+0.2.0. 0.2.0 (13 December 2026) added the twelve-witness `ProvenPrime` bound
+and was a **breaking API release**: `PrimeEvidence` gained
+`TwelveWitnessBound`, so exhaustive matches must add the arm. The published
+pair stays `balanced38` 1.2.2 / `libb38` 0.3.3; this crate is the native
+arbitrary-width lane.
 
 ## Properties
 
